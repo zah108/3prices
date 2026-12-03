@@ -3,6 +3,33 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2] — 2026-12-03
+
+### Added
+
+- **Moving-average line on the ticker charts (`SMA`)** — a new config section:
+  `SMA`, `SMA_PERIOD`, `SMA_SMOOTH`, `SMA_COLOR`, `SMA_LINEWIDTH`. With
+  `SMA = True` every ticker chart gets a solid blue SMA line for `SMA_PERIOD`
+  trading days (200 by default — the classic SMA200) drawn on top of the price,
+  with a legend entry `SMA200` (or `SMA200 (smoothed N)` in the smoothed mode).
+- The SMA is computed over the whole file history *before* the `start_date`
+  cut, so the line starts at the very left edge of the chart without a gap at
+  the beginning.
+- **Optional smoothing of the finished SMA series** (`SMA_SMOOTH`, off by
+  default): a centered average applied on top of the SMA, not an EMA of the
+  price. `0` and `1` — a clean SMA, identical to `ta.sma` in TradingView;
+  `21`–`31` — the recommended range; `31` — the reasonable maximum.
+
+### Changed
+
+- Closing prices are **no longer rounded to 2 decimal places** when the files
+  in `txt/` are read: the values keep the precision stored in the file, which
+  matters for cheap instruments (`GOLD`, `SV` — a 0.0005 price step).
+- `ALERTS_DAYS` default changed from `10` to `3` days — the relevance window of
+  the level-crossing signals.
+- The "Levels" table header spelling unified — «Цена уровня» instead of
+  «Цена Уровня».
+
 ## [2.1] — 2026-11-13
 
 ### Added

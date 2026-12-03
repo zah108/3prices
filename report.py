@@ -213,7 +213,7 @@ def _render_levels_pages(pdf: PdfPages, signals: list[dict]) -> None:
     """Страницы таблицы «Уровни» — по ROWS_PER_PAGE строк, как на титуле;
     при ALERTS = True выводится всегда по всем тикерам из ALERTS_LEVEL."""
     header = ['№', 'Тикер', 'Наименование', 'Дата пересечения',
-              'Цена Уровня', 'Текущая цена', 'Актуальность']
+              'Цена уровня', 'Текущая цена', 'Актуальность']
     rows = []
     for n, s in enumerate(signals, start=1):
         crossed = _format_cross_moment(s['crossed_at']) if s['crossed_at'] is not None else '—'
@@ -380,7 +380,8 @@ def _render_distribution_page(pdf: PdfPages, data_dict: dict, params) -> None:
 
 def _render_ticker_chart(pdf: PdfPages, ticker: str, df: pd.DataFrame, cfg: dict, color: str, params) -> None:
     """Страница с графиком одного тикера и пунктирными уровнями «трёх цен»;
-    при ALERTS=True уровни ALERTS_LEVEL — серым, в том же стиле."""
+    при ALERTS=True уровни ALERTS_LEVEL — серым, в том же стиле;
+    при SMA=True — сплошная линия SMA."""
     min_p, level_1_3, level_2_3, max_p = (round(v, 2) for v in compute_levels(df))
     key_levels = sorted({min_p, level_1_3, level_2_3, max_p})
     key_levels_str = [f'{lvl:.2f}' for lvl in key_levels]
@@ -390,6 +391,16 @@ def _render_ticker_chart(pdf: PdfPages, ticker: str, df: pd.DataFrame, cfg: dict
 
     fig, ax = plt.subplots(figsize=(14, 8))
     ax.plot(df['begin'], df['close'], color=color, linewidth=1.0)
+
+    if config.SMA and 'sma' in df.columns and df['sma'].notna().any():
+        # Сглаженную линию подписываем отдельно — иначе её не отличить от чистой SMA
+        sma_label = f'SMA{config.SMA_PERIOD}'
+        if config.SMA_SMOOTH > 0:
+            sma_label += f' (сглаж. {config.SMA_SMOOTH})'
+        ax.plot(df['begin'], df['sma'], color=config.SMA_COLOR,
+                linewidth=config.SMA_LINEWIDTH, antialiased=True,
+                label=sma_label)
+        ax.legend(loc='upper left', fontsize=9, framealpha=0.8)
 
     for level in key_levels:
         ax.axhline(y=level, color=config.LEVEL_COLOR, linestyle='--', linewidth=1.2)

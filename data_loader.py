@@ -47,15 +47,15 @@ def _parse_price_file(file_path: str) -> pd.DataFrame:
     df['begin'] = pd.to_datetime(df['begin'], errors='coerce')
     df['close'] = pd.to_numeric(df['close'], errors='coerce')
     df = df.dropna(subset=['begin', 'close']).sort_values('begin').reset_index(drop=True)
-    df['close'] = df['close'].round(2)
     return df
 
 
 def load_data(txt_folder: str, assets_config: dict, start_date: pd.Timestamp,
-              country: str) -> dict[str, pd.DataFrame]:
+              country: str, sma_period: int | None = None,
+              sma_smooth: int = 0) -> dict[str, pd.DataFrame]:
     """Чтение подходящих файлов; возвращает {тикер: DataFrame} от start_date.
-    Читаются только файлы с префиксом страны; тикеры вне assets_config молча
-    пропускаются, битый файл даёт лишь запись в лог."""
+    Читаются только файлы с префиксом страны; при sma_period добавляется колонка
+    'sma' (по всей истории файла), sma_smooth > 0 — со сглаживанием."""
     all_files = glob.glob(os.path.join(txt_folder, f'{country}-*-d.txt'))
 
     data_dict: dict[str, pd.DataFrame] = {}
@@ -74,6 +74,12 @@ def load_data(txt_folder: str, assets_config: dict, start_date: pd.Timestamp,
         except Exception as e:
             logging.error(f"Ошибка обработки {file_name}: {e}")
             continue
+
+        if sma_period:
+            sma = df['close'].rolling(sma_period).mean()
+            if sma_smooth > 0:
+                sma = sma.rolling(sma_smooth, center=True, min_periods=1).mean()
+            df['sma'] = sma
 
         df = df[df['begin'] >= start_date].reset_index(drop=True)
 

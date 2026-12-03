@@ -43,7 +43,9 @@ def main() -> int:
 
     # === Чтение локальных данных ===
     data_dict = data_loader.load_data(config.TXT_FOLDER, assets_config,
-                                      params.start_date, config.COUNTRY)
+                                      params.start_date, config.COUNTRY,
+                                      sma_period=config.SMA_PERIOD if config.SMA else None,
+                                      sma_smooth=config.SMA_SMOOTH if config.SMA else 0)
 
     # === Расчёт ценового уровня и цвета ===
     price_level_map, price_color_map = analysis.build_price_maps(data_dict)

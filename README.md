@@ -17,7 +17,9 @@ The code was created with the help of an LLM (Large Language Model) assistant.
 
 A financial asset price analysis system: for each instrument the system determines which
 of the **three price ranges** its current price falls into, calculates the return
-over the period and builds a PDF report with a summary table and charts. The config lists
+over the period and builds a PDF report with a summary table and charts. The charts
+also show a `SMA_PERIOD` averaging line (SMA200 by default, optionally smoothed),
+and with `ALERTS = True` — the price levels and a crossing table. The config lists
 the tickers and descriptions of the assets of the selected market: the Moscow Exchange
 (`COUNTRY = 'RF'`) or the US exchanges (`COUNTRY = 'USA'`).
 
@@ -33,6 +35,7 @@ Step-by-step instructions — in the section "Adding an asset for download and a
 - [Modules](#modules)
 - [Configurable parameters](#configurable-parameters)
 - [Adding an asset for download and analysis](#adding-an-asset-for-download-and-analysis)
+- [SMA line on the charts (SMA)](#sma-line-on-the-charts-sma)
 - [Level-crossing signals (ALERTS)](#level-crossing-signals-alerts)
 - [Input data format](#input-data-format)
 - [Output files](#output-files)
@@ -147,6 +150,7 @@ The sequence of steps: `build_run_params()` → `setup_logging()` → `write_ban
 `ASSETS_CONFIG_RF` + `DOWNLOAD_MOEX`/`moex_loader`, `'USA'` → `ASSETS_CONFIG_USA`
 + `DOWNLOAD_USA`/`usa_loader`; an unknown value — exit with code 1) → with the download
 flag of the current country on — `download_…_data()` → `load_data()`
+(with the averaging parameters from `SMA_PERIOD` / `SMA_SMOOTH`)
 → `build_price_maps()` → with empty data an early exit with code 1
 → `generate_pdf()` → the final "Done" line in the log and the console.
 The module is safe to import — no code runs on `import main`.
@@ -224,9 +228,11 @@ after which they are read by `data_loader` as usual.
 
 ### `data_loader.py` — data loading
 
-- `load_data(txt_folder, assets_config, start_date, country)` — the main function;
-  returns `{ticker: DataFrame}` with the columns `begin` (date) and `close` (closing
-  price). Only files with the country prefix are read: `COUNTRY-TICKER-d.txt`.
+- `load_data(txt_folder, assets_config, start_date, country, sma_period=None,
+  sma_smooth=0)` — the main function; returns `{ticker: DataFrame}` with the columns
+  `begin` (date), `close` (closing price) and, with a given `sma_period`,
+  `sma` (the averaging line). Only files with the country prefix are read:
+  `COUNTRY-TICKER-d.txt`.
 - `_extract_ticker(file_name, country)` — the ticker from the file name: the part between
   the country prefix (`RF-`) and the `-d.txt` suffix
   (e.g. `RF-SBER-d.txt` → `SBER`). For a Yahoo continuous futures
@@ -239,7 +245,14 @@ after which they are read by `data_loader` as usual.
   - the date column is looked up among the candidates `begin`, `date`, `timestamp`, `time`;
     the price column — among `close`, `last`, `price`;
   - dates are parsed with `pd.to_datetime`, prices — with `pd.to_numeric`, rows with NaN
-    are dropped, the data are sorted by date, prices are rounded to 2 decimal places.
+    are dropped, the data are sorted by date. Prices are **not rounded**: the values
+    keep the precision they have in the file (important for cheap instruments
+    like `GOLD` and `SV`, where the price step is 0.0005).
+
+The averaging line (`sma`) is computed over the whole file history — before the cut
+by `start_date` — so the line starts at the very left edge of the chart without a
+gap at the beginning. The calculation parameters come from `config.py`
+(`SMA_PERIOD`, `SMA_SMOOTH`); see "SMA line on the charts" for details.
 
 Rules for handling problem files (the system never crashes on one file):
 
@@ -305,7 +318,10 @@ in the log. Called from `report.py` and only with `ALERTS = True`.
   `min, ⅓, ⅔, max` are shown as an orange dashed line (`--`), and the same values
   are highlighted in orange on the Y axis. With `ALERTS = True` the
   `ALERTS_LEVEL` levels are added — gray dashed, their values — gray on the Y axis; distant
-  levels do not stretch the scale.
+  levels do not stretch the scale. With `SMA = True` a solid blue averaging line
+  is drawn on top of the price (`SMA_COLOR`, `SMA_LINEWIDTH`) with a legend entry —
+  `SMA200` or `SMA200 (smoothed N)` in the smoothed mode, so it cannot be mistaken
+  for a clean average.
 - `plural_years(n)` — the "год/года/лет" (year/years) declension with the 11–14
   exceptions (one function for the whole project — on the title and in the chart titles).
 - `plural_tickers(n)` — the "тикер/тикера/тикеров" (ticker) declension (counters on the
@@ -336,13 +352,18 @@ Actual values — in the project's `config.py`.
 | `REQUEST_TIMEOUT`, `MAX_RETRIES`, `MAX_PAGES`, `PAGE_SIZE_THRESHOLD` | `config.py` | 15 / 3 / 500 / 100 | Network settings of the MOEX ISS download: request timeout (sec), retries on 429/5xx, pagination page limit, page-size threshold. |
 | `DOWNLOAD_USA` | `config.py` | `False` | `True` — fresh US quotes are downloaded from Yahoo Finance into `txt/` before the report is built (with `COUNTRY = 'USA'`, see `usa_loader.py`); `False` — work only with the files in `txt/`, offline. |
 | `DOWNLOAD_FROM` | `config.py` | `'2021-01-01'` | Download depth, shared by both markets (MOEX and Yahoo Finance): the files in `txt/` are written from this date. Keep a margin relative to `YEARS` — the analysis period is cut off later by `start_date`. |
+| `SMA` | `config.py` | `True` | The averaging-line switch on the ticker charts: `True` — draw the `SMA_PERIOD` average, `False` — no line (the average is not computed at all). |
+| `SMA_PERIOD` | `config.py` | `200` | The averaging period in trading days (200 by default — the classic SMA200). |
+| `SMA_SMOOTH` | `config.py` | `0` | The smoothing window in trading days, odd; `0` and `1` — no smoothing (a **clean** SMA, the same as `ta.sma` in TradingView). A reasonable maximum is `31`; ignored with `SMA = False`. |
+| `SMA_COLOR` | `config.py` | `'#2E65FF'` | The averaging-line color — solid blue. |
+| `SMA_LINEWIDTH` | `config.py` | `1.1` | The averaging-line width in pt; noticeably below 1 pt gives stair-steps when the PDF is zoomed. |
 | `TXT_FOLDER` | `config.py` | `'txt'` | Folder with the input quote files. |
 | `LOGS_FOLDER` | `config.py` | `'logs'` | Folder for logs (created automatically). |
 | `REPORTS_FOLDER` | `config.py` | `'reports'` | Folder for PDF reports (created automatically). |
 | `ASSETS_CONFIG_RF` | `config.py` | 20 tickers | The RF asset list, used with `COUNTRY = 'RF'` — see below. |
 | `ASSETS_CONFIG_USA` | `config.py` | 28 tickers | The US asset list, used with `COUNTRY = 'USA'` — see below. |
 | `ALERTS` | `config.py` | `True` | The level-crossing signals switch: `True` — search for `ALERTS_LEVEL` crossings, show the "Levels" table after the title and draw the levels on the charts; `False` — the feature is off, the report is as before. |
-| `ALERTS_DAYS` | `config.py` | `10` | The signal search window, calendar days from the ticker's latest data date. |
+| `ALERTS_DAYS` | `config.py` | `3` | The signal search window, calendar days from the ticker's latest data date. |
 | `ALERTS_LEVEL` | `config.py` | — | Price levels to track: `{ticker: [level, …]}`, the tickers — from the selected country's asset list. A level crossed by the closing price is a signal (see "Level-crossing signals"). |
 | `ALERTS_LEVEL_COLOR` | `config.py` | `'gray'` | The color of the `ALERTS_LEVEL` levels on the ticker charts (dashed lines and Y-axis ticks). |
 | `LEVEL_COLOR` | `config.py` | `'#ff7f0e'` | The orange color of the dashed levels and their Y-axis labels. |
@@ -456,6 +477,97 @@ signals".
 
 ---
 
+## SMA line on the charts (SMA)
+
+With `SMA = True` every ticker chart gets a solid simple moving average line for
+`SMA_PERIOD` trading days (200 by default — the classic SMA200) drawn on top of
+the price.
+
+### How it is computed
+
+```python
+sma = close.rolling(SMA_PERIOD).mean()   # a plain SMA, as ta.sma in Pine Script
+```
+
+The formula is exactly TradingView's (`ta.sma(close, 200)`) — nothing special there.
+It is computed over the **whole file history**, not from the start of the analysis
+period, so the line runs from the very left edge of the chart without an empty gap
+at the beginning.
+
+### Smoothing
+
+By default (`SMA_SMOOTH = 0`) the chart shows a **clean** SMA200 — exactly what
+`ta.sma(close, 200)` gives in TradingView. On daily data over `YEARS = 3`
+(~900 bars) such a line looks like a saw: it reverses by fractions of a percent
+every day. The reason is not a calculation error but the scale: the median daily
+step of SBER's SMA200 is ₽0.116 — 0.11 % of the price range, i.e. less than a pixel
+on the chart. TradingView does not show this because it usually displays 250–400
+bars on screen, not 900.
+
+If a smoother line is needed, set the `SMA_SMOOTH` window — a **centered average**
+is applied on top of the finished SMA:
+
+```python
+SMA_SMOOTH = 15   # 0 — clean SMA200; an odd window, a reasonable maximum is 31
+```
+
+```python
+sma = close.rolling(SMA_PERIOD).mean()
+if SMA_SMOOTH > 1:
+    sma = sma.rolling(SMA_SMOOTH, center=True, min_periods=1).mean()
+```
+
+Note: this is **not** an EMA of the price and **not** EMA200 — the finished SMA200
+series is smoothed. The trend shape is preserved, but the values shift, so the
+smoothed line will not match TradingView. To make the substitution visible on the
+chart, the legend reads `SMA200 (smoothed 15)`; in the no-smoothing mode it is just
+`SMA200`.
+
+Values `0` and `1` mean "no smoothing": the `SMA_SMOOTH > 1` check rejects them both
+in the calculation and in the line label. With `SMA = False` the line is not drawn at
+all, and `SMA_SMOOTH` has no effect either.
+
+### How far to raise `SMA_SMOOTH`
+
+A measurement over all 20 RF tickers: the residual jaggedness of the line and its
+deviation from the true SMA200 (in % of the ticker's price range).
+
+| `SMA_SMOOTH` | Jaggedness | Deviation from SMA200 |
+| --- | --- | --- |
+| `1` (clean SMA) | 0.735 % | 0 |
+| `5` | 0.604 % | 0.094 % |
+| `11` | 0.453 % | 0.236 % |
+| `15` | 0.392 % | 0.329 % |
+| **`21`** (recommended) | **0.345 %** | **0.459 %** |
+| **`31`** (maximum) | **0.344 %** | **0.689 %** |
+| `41` | 0.341 % | 0.931 % |
+| `61` | 0.322 % | 1.467 % |
+| `101` | 0.320 % | 2.756 % |
+
+**A reasonable maximum is `31`.** After 21–25 the curve reaches a plateau: the gain
+from `21` to `101` is only 7 %, while the deviation from the true SMA200 grows
+linearly. At `61` the worst tickers (`GZ`, `MTSS`) are already 2 % away from the real
+average, and the line noticeably lags at turns.
+
+Additional rules:
+
+- pick an **odd** window — with an even one the centered average shifts by half a bar;
+- the last `SMA_SMOOTH / 2` bars of the chart are averaged with an incomplete window
+  (`min_periods=1`), so the smoothing is weaker at the right edge — about 15 days at
+  `31`.
+
+### Parameters
+
+| Parameter | Default | What it controls |
+| --- | --- | --- |
+| `SMA` | `True` | Whether to draw the averaging line at all. |
+| `SMA_PERIOD` | `200` | The averaging period, trading days. |
+| `SMA_SMOOTH` | `0` | The smoothing window; `0` — clean SMA, `21`–`31` — a smoothed line. |
+| `SMA_COLOR` | `'#2E65FF'` | The line color (solid). |
+| `SMA_LINEWIDTH` | `1.1` | The line width in pt. |
+
+---
+
 ## Level-crossing signals (ALERTS)
 
 With `ALERTS = True` the system tracks the price levels from `ALERTS_LEVEL` —
@@ -557,7 +669,8 @@ The data files can be downloaded by the `download_moex` program (RF) and copied 
 - Then one page per ticker (in the order of the selected country's asset list): the price chart over
   the period with the orange dashed levels `min / ⅓ / ⅔ / max`; with
   `ALERTS = True` the chart additionally shows the `ALERTS_LEVEL` levels — gray
-  dashed.
+  dashed; with `SMA = True` — a solid blue averaging line with a legend entry
+  (`SMA200` or `SMA200 (smoothed N)`), see "SMA line on the charts".
 
 ### `logs/YYYY-MM-3price.log`
 
@@ -582,3 +695,6 @@ The full journal of the month's runs: the launch banners, the file reading lines
 | `ModuleNotFoundError: pandas` | Wrong interpreter: the libraries are installed into a specific Python (`/usr/local/bin/python3.12` on the author's machine). |
 | `ModuleNotFoundError: requests` | The `requests` package is not installed while `DOWNLOAD_MOEX = True`: install it (`pip install requests`) or turn the download off (`DOWNLOAD_MOEX = False`). |
 | `ModuleNotFoundError: yfinance` | The `yfinance` package is not installed while `DOWNLOAD_USA = True`: install it (`pip install yfinance`) or turn the download off (`DOWNLOAD_USA = False`). |
+| The SMA line on the chart looks like a saw | Normal behaviour of a clean SMA200 over a long period (900+ bars). Set `SMA_SMOOTH = 21`–`31` — see "SMA line on the charts". |
+| The smoothed SMA does not match TradingView | That is expected: smoothing is a centered average on top of the finished SMA. To verify the values against TradingView, keep `SMA_SMOOTH = 0`. |
+| `SMA_SMOOTH` changes but the line does not | Smoothing is off: `SMA = False`, or `SMA_SMOOTH` ≤ 1. |
